@@ -1,9 +1,20 @@
+# Les en-têtes de sécurité valent partout. Le cache, lui, se règle par chemin :
+# un Cache-Control posé sur /* s'additionnait à celui des autres règles et
+# rendait la page d'accueil « immutable » pour un an, puisque /index.html
+# redirige vers / et que la règle /index.html ne s'appliquait jamais.
 /*
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: microphone=(self), midi=(self)
-  Cache-Control: public, max-age=31536000, immutable
+
+# La page change à chaque version : le navigateur revalide toujours.
+/
+  Cache-Control: no-cache
 
 /index.html
   Cache-Control: no-cache
+
+# Les fichiers de Vite portent leur empreinte dans leur nom : ils ne changent jamais.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
