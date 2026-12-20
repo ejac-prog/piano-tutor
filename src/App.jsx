@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef, useMemo, createContext, useContext, memo } from "react";
 
 /* ═══════════════════════════════════════════════════════════════════
-   SLOTS CONTEXT — pousser top (header right) et side (sidebar) JSX
+   Contexte de la note attendue, des contrôles et du clavier
    ═══════════════════════════════════════════════════════════════════ */
-const SlotsCtx = createContext({ setTop:()=>{}, setSide:()=>{}, setPiano:()=>{}, has:false });
+const SlotsCtx = createContext({ setExpected:()=>{}, setSide:()=>{}, setPiano:()=>{}, has:false });
 
 /* ═══════════════════════════════════════════════════════════════════
    RESPONSIVE CONTEXT — un seul listener de resize partagé par toute l'app
@@ -374,15 +374,49 @@ function useMIDI(){
   const onMsg=useCallback(e=>{const[st,nn,vel]=e.data;const cmd=st&0xf0;const name=midiToName(nn);
     if(cmd===0x90&&vel>0){setActiveNotes(p=>{const s=new Set(p);s.add(name);return s});if(cbRef.current)cbRef.current(name,"on",vel)}
     else if(cmd===0x80||(cmd===0x90&&vel===0)){setActiveNotes(p=>{const s=new Set(p);s.delete(name);return s});if(cbRef.current)cbRef.current(name,"off",0)}},[]);
-  const bind=useCallback(a=>{const ins=Array.from(a.inputs.values());ins.forEach(i=>{i.onmidimessage=onMsg});
-    if(ins.length>0){setConnected(true);setDeviceName(ins[0].name||"Appareil MIDI")}else{setConnected(false);setDeviceName(null)}},[onMsg]);
-  const start=useCallback(async()=>{if(!supported){setError("MIDI non supporté");return}try{setError(null);
-    const a=await navigator.requestMIDIAccess({sysex:false});accessRef.current=a;bind(a);a.onstatechange=()=>bind(a)}catch(e){setError("Accès MIDI refusé")}},[supported,bind]);
-  const stop=useCallback(()=>{if(accessRef.current){Array.from(accessRef.current.inputs.values()).forEach(i=>{i.onmidimessage=null});accessRef.current.onstatechange=null}
-    setConnected(false);setDeviceName(null);setActiveNotes(new Set())},[]);
+  const generation=useRef(0);
+  const [enabled,setEnabled]=useState(false);
+  const inputs=useRef([]);
+  const detach=useCallback(()=>{
+    for(const input of inputs.current) input.onmidimessage=null;
+    inputs.current=[];
+  },[]);
+  const stop=useCallback(()=>{
+    generation.current++;
+    detach();
+    if(accessRef.current) accessRef.current.onstatechange=null;
+    accessRef.current=null;
+    setEnabled(false);setConnected(false);setDeviceName(null);setError(null);setActiveNotes(new Set());
+  },[detach]);
+  const start=useCallback(async()=>{
+    stop();
+    if(!supported){setError("MIDI non pris en charge");return}
+    const id=generation.current;
+    setEnabled(true);
+    try{
+      const access=await navigator.requestMIDIAccess({sysex:false});
+      if(id!==generation.current)return;
+      accessRef.current=access;
+      const bind=()=>{
+        if(id!==generation.current)return;
+        detach();
+        inputs.current=Array.from(access.inputs.values()).filter(input=>input.state!=="disconnected");
+        for(const input of inputs.current)input.onmidimessage=onMsg;
+        const first=inputs.current[0];
+        setActiveNotes(new Set());
+        setConnected(!!first);setDeviceName(first?(first.name||"Appareil MIDI"):null);
+      };
+      bind();
+      access.onstatechange=bind;
+    }catch(e){
+      if(id!==generation.current)return;
+      stop();setError("Accès MIDI refusé");
+    }
+  },[supported,stop,detach,onMsg]);
   const onNote=useCallback(cb=>{cbRef.current=cb},[]);
   useEffect(()=>()=>stop(),[stop]);
-  return{supported,connected,deviceName,error,activeNotes,start,stop,onNote};
+  return useMemo(()=>({supported,enabled,connected,deviceName,error,activeNotes,start,stop,onNote}),
+    [supported,enabled,connected,deviceName,error,activeNotes,start,stop,onNote]);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -402,7 +436,7 @@ function useMIDI(){
 function usePitch(){
   const mc=useRef(null);const an=useRef(null);const st=useRef(null);const bf=useRef(null);const iv=useRef(null);
   const suspendUntil=useRef(0);const lastNote=useRef(null);
-  const[listening,setL]=useState(false);const[detected,setD]=useState(null);const[micError,setE]=useState(null);const cbRef=useRef(null);
+  const[status,setStatus]=useState("off");const[detected,setD]=useState(null);const[micError,setE]=useState(null);const cbRef=useRef(null);
   const noteFromFreq=f=>{if(f<60||f>2000)return null;let best=null,bd=Infinity;
     ALL_NOTES.forEach(n=>{const d=Math.abs(Math.log2(f/n.freq)*12);if(d<bd){bd=d;best={...n,cents:Math.round(Math.log2(f/n.freq)*1200)}}});return bd<1.5?best:null};
   const autoC=(buf,sr)=>{let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);if(rms<.01)return-1;
@@ -440,18 +474,62 @@ function usePitch(){
     }
     if(lastNote.current!==null){lastNote.current=null;setD(null)}
   },[]);
-  const start=useCallback(async()=>{try{setE(null);const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-    st.current=s;mc.current=new(window.AudioContext||window.webkitAudioContext)();const src=mc.current.createMediaStreamSource(s);
-    an.current=mc.current.createAnalyser();an.current.fftSize=2048;src.connect(an.current);bf.current=new Float32Array(an.current.fftSize);
-    setL(true);clearInterval(iv.current);iv.current=setInterval(detect,40)}catch(e){setE("Accès micro refusé")}},[detect]);
-  const stop=useCallback(()=>{clearInterval(iv.current);iv.current=null;if(st.current)st.current.getTracks().forEach(t=>t.stop());
-    if(mc.current)mc.current.close();st.current=null;mc.current=null;an.current=null;bf.current=null;lastNote.current=null;setL(false);setD(null)},[]);
+  // Chaque coupure invalide aussi les demandes encore en attente.
+  const generation=useRef(0);
+  const source=useRef(null);
+  const stop=useCallback(()=>{
+    generation.current++;
+    clearInterval(iv.current);iv.current=null;
+    if(st.current)for(const track of st.current.getTracks()){
+      track.onended=null;
+      track.stop();
+    }
+    source.current?.disconnect?.();
+    an.current?.disconnect?.();
+    if(mc.current)mc.current.close()?.catch(()=>{});
+    st.current=null;mc.current=null;source.current=null;an.current=null;bf.current=null;
+    lastNote.current=null;setStatus("off");setD(null);setE(null);
+  },[]);
+  const start=useCallback(async()=>{
+    stop();
+    const id=generation.current;
+    setStatus("pending");
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({
+        audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}
+      });
+      if(id!==generation.current){
+        stream.getTracks().forEach(track=>track.stop());
+        return;
+      }
+      st.current=stream;
+      for(const track of stream.getTracks()){
+        track.onended=()=>{if(id===generation.current)stop()};
+      }
+      const context=new(window.AudioContext||window.webkitAudioContext)();
+      mc.current=context;
+      if(context.state==="suspended")await context.resume();
+      if(id!==generation.current)return;
+      source.current=context.createMediaStreamSource(stream);
+      an.current=context.createAnalyser();
+      an.current.fftSize=2048;
+      source.current.connect(an.current);
+      bf.current=new Float32Array(an.current.fftSize);
+      iv.current=setInterval(detect,40);
+      setStatus("listening");
+    }catch(e){
+      if(id!==generation.current)return;
+      stop();
+      setE(e.name==="NotAllowedError"?"Accès au micro refusé":"Micro indisponible");
+    }
+  },[stop,detect]);
   // Suspendre la détection pendant ms millisecondes. Utilisé par useAudio pour éviter
   // que le micro capte le son joué par l'iPad lui-même (anti-larsen).
   const pause=useCallback(ms=>{suspendUntil.current=Math.max(suspendUntil.current,performance.now()+ms)},[]);
   const onNote=useCallback(cb=>{cbRef.current=cb},[]);
-  useEffect(()=>()=>{clearInterval(iv.current);if(st.current)st.current.getTracks().forEach(t=>t.stop());if(mc.current)try{mc.current.close()}catch(e){}},[]);
-  return{listening,detected,micError,start,stop,onNote,pause};
+  useEffect(()=>()=>stop(),[stop]);
+  return useMemo(()=>({status,detected,micError,start,stop,onNote,pause}),
+    [status,detected,micError,start,stop,onNote,pause]);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -620,9 +698,14 @@ function SeqStrip({items,activeIdx,R,defaultColor="#818cf8",onItemClick}){
 }
 
 function InputWidget({pitch,midi,expected,R}){
-  const[mode,setMode]=useState("off");
-  const toggleMic=()=>{if(mode==="midi")midi.stop();if(mode==="mic"){pitch.stop();setMode("off")}else{pitch.start();setMode("mic")}};
-  const toggleMidi=()=>{if(mode==="mic")pitch.stop();if(mode==="midi"){midi.stop();setMode("off")}else{midi.start();setMode("midi")}};
+  const mode=pitch.status!=="off"?"mic":midi.enabled?"midi":"off";
+  const toggleMic=()=>{midi.stop();pitch.start()};
+  const toggleMidi=()=>{pitch.stop();midi.start()};
+  const stop=mode==="mic"?pitch.stop:midi.stop;
+  const active=pitch.status==="listening"||midi.connected;
+  const label=mode==="mic"?(active?"Micro actif":"Micro en attente"):
+    (midi.connected?`MIDI · ${midi.deviceName}`:"MIDI en attente");
+  const error=pitch.micError||midi.error;
   const det=mode==="mic"?pitch.detected:null;
   const midiAct=mode==="midi"?Array.from(midi.activeNotes):[];
   const lastM=midiAct.length>0?midiAct[midiAct.length-1]:null;
@@ -636,6 +719,7 @@ function InputWidget({pitch,midi,expected,R}){
     if(mode==="off"){
       return(
         <div style={{display:"flex",gap:6,alignItems:"center"}}>
+          {error&&<span role="alert" style={{fontSize:R.font.xs,color:"#f87171"}}>{error}</span>}
           <button onClick={toggleMic} title="Activer le micro" style={{padding:"6px 12px",borderRadius:R.rad-2,fontFamily:"inherit",fontSize:R.font.xs+1,fontWeight:600,cursor:"pointer",minHeight:32,
             border:"1px dashed #475569",background:"rgba(255,255,255,.03)",color:"#cbd5e1",display:"flex",alignItems:"center",gap:5}}>🎤 Micro</button>
           {midi.supported&&<button onClick={toggleMidi} title="Activer le MIDI" style={{padding:"6px 12px",borderRadius:R.rad-2,fontFamily:"inherit",fontSize:R.font.xs+1,fontWeight:600,cursor:"pointer",minHeight:32,
@@ -647,8 +731,8 @@ function InputWidget({pitch,midi,expected,R}){
       <div style={{display:"flex",alignItems:"center",gap:R.gap+2,padding:"5px 10px",borderRadius:R.rad-2,
         background:match?"rgba(34,197,94,.12)":dispNote?"rgba(251,191,36,.08)":"rgba(255,255,255,.04)",
         border:match?"1px solid rgba(34,197,94,.4)":dispNote?"1px solid rgba(251,191,36,.25)":"1px solid rgba(255,255,255,.1)",minHeight:32}}>
-        <div style={{width:7,height:7,borderRadius:"50%",background:"#22c55e",boxShadow:"0 0 6px rgba(34,197,94,.6)",animation:"pulse 1.5s infinite",flexShrink:0}}/>
-        <span style={{fontSize:R.font.xs,color:"#94a3b8",fontWeight:600}}>{mode==="mic"?"🎤":"🎹"}</span>
+        <div style={{width:7,height:7,borderRadius:"50%",background:active?"#22c55e":"#fbbf24",animation:active?"pulse 1.5s infinite":"none",flexShrink:0}}/>
+        <span title={label} aria-label={label} style={{fontSize:R.font.xs,color:"#94a3b8",fontWeight:600}}>{mode==="mic"?"🎤":"🎹"}{!active&&" en attente"}</span>
         {expected&&(
           <div style={{display:"flex",alignItems:"center",gap:5}}>
             <span style={{fontSize:R.font.xs,color:"#64748b"}}>attendu</span>
@@ -660,7 +744,7 @@ function InputWidget({pitch,midi,expected,R}){
           <span style={{fontSize:R.font.sm+1,fontWeight:700,color:dispNote?(match?"#22c55e":close?"#fbbf24":"#f87171"):"#475569",minWidth:24,textAlign:"center"}}>{dispNote||"–"}</span>
           {dispNote&&expected&&<span style={{fontSize:R.font.sm}}>{match?"✓":close?"≈":"✗"}</span>}
         </div>
-        <button onClick={()=>{if(mode==="mic")pitch.stop();if(mode==="midi")midi.stop();setMode("off")}} style={{marginLeft:4,padding:"3px 8px",borderRadius:R.rad-4,fontFamily:"inherit",fontSize:R.font.xs,fontWeight:600,cursor:"pointer",
+        <button onClick={stop} aria-label="Couper" style={{marginLeft:4,padding:"3px 8px",borderRadius:R.rad-4,fontFamily:"inherit",fontSize:R.font.xs,fontWeight:600,cursor:"pointer",
           border:"1px solid #334155",background:"transparent",color:"#94a3b8",minHeight:26}}>×</button>
       </div>);
   }
@@ -668,6 +752,7 @@ function InputWidget({pitch,midi,expected,R}){
   // ─── Variante portrait (panneau complet, comme avant) ───
   if(mode==="off") return(
     <div style={{display:"flex",gap:R.gap,marginBottom:R.pad}}>
+      {error&&<span role="alert" style={{fontSize:R.font.xs,color:"#f87171"}}>{error}</span>}
       <button onClick={toggleMic} style={{flex:1,padding:R.pad,borderRadius:R.rad,cursor:"pointer",fontFamily:"inherit",
         border:"1px dashed #334155",background:"rgba(255,255,255,.02)",color:"#94a3b8",fontSize:R.font.sm,fontWeight:600,
         display:"flex",alignItems:"center",justifyContent:"center",gap:8,minHeight:R.btn.min}}>
@@ -683,12 +768,12 @@ function InputWidget({pitch,midi,expected,R}){
       border:match?"1px solid rgba(34,197,94,.3)":dispNote?"1px solid rgba(251,191,36,.2)":"1px solid rgba(255,255,255,.08)"}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:R.gap+2}}>
         <div style={{display:"flex",alignItems:"center",gap:8}}>
-          <div style={{width:8,height:8,borderRadius:"50%",background:"#22c55e",boxShadow:"0 0 6px rgba(34,197,94,.6)",animation:"pulse 1.5s infinite"}}/>
-          <span style={{fontSize:R.font.xs,color:"#94a3b8"}}>{mode==="mic"?"Micro actif":midi.connected?`MIDI : ${midi.deviceName}`:"MIDI : en attente..."}</span></div>
+          <div style={{width:8,height:8,borderRadius:"50%",background:active?"#22c55e":"#fbbf24",animation:active?"pulse 1.5s infinite":"none"}}/>
+          <span style={{fontSize:R.font.xs,color:"#94a3b8"}}>{label}</span></div>
         <div style={{display:"flex",gap:4}}>
-          {mode==="mic"&&midi.supported&&<Btn onClick={()=>{pitch.stop();midi.start();setMode("midi")}} style={{fontSize:R.font.xs,padding:"3px 10px"}}>→ MIDI</Btn>}
-          {mode==="midi"&&<Btn onClick={()=>{midi.stop();pitch.start();setMode("mic")}} style={{fontSize:R.font.xs,padding:"3px 10px"}}>→ Micro</Btn>}
-          <Btn onClick={()=>{if(mode==="mic")pitch.stop();if(mode==="midi")midi.stop();setMode("off")}} style={{fontSize:R.font.xs,padding:"3px 10px"}}>Couper</Btn></div></div>
+          {mode==="mic"&&midi.supported&&<Btn onClick={toggleMidi} style={{fontSize:R.font.xs,padding:"3px 10px"}}>→ MIDI</Btn>}
+          {mode==="midi"&&<Btn onClick={toggleMic} style={{fontSize:R.font.xs,padding:"3px 10px"}}>→ Micro</Btn>}
+          <Btn onClick={stop} style={{fontSize:R.font.xs,padding:"3px 10px"}}>Couper</Btn></div></div>
       <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:R.ipad?24:16}}>
         <div style={{textAlign:"center"}}>
           <div style={{fontSize:R.font.xs,color:"#64748b"}}>Détecté</div>
@@ -701,21 +786,16 @@ function InputWidget({pitch,midi,expected,R}){
         {dispNote&&expected&&<div style={{fontSize:R.font.xl}}>{match?"✅":close?"🟡":"❌"}</div>}
       </div>
       {mode==="midi"&&!midi.connected&&!midi.error&&<div style={{fontSize:R.font.xs,color:"#fbbf24",textAlign:"center",marginTop:6}}>Branche ton piano USB</div>}
-      {midi.error&&<div style={{fontSize:R.font.xs,color:"#ef4444",textAlign:"center",marginTop:6}}>{midi.error}</div>}
-      {pitch.micError&&<div style={{fontSize:R.font.xs,color:"#ef4444",textAlign:"center",marginTop:6}}>{pitch.micError}</div>}
     </div>);
 }
 
 /* ───────────────────────────────────────────────────────────────────
-   useSlots : helper pour pousser top (header right), side (sidebar)
-   et piano (bas du layout) depuis une leçon. Le cleanup utilise un
-   updater fonctionnel pour ne nettoyer QUE si le slot contient encore
-   notre JSX (sinon une leçon qui se démonte effacerait les slots de
-   la suivante).
+   La leçon remonte uniquement la note attendue, jamais le composant
+   d’entrée. Les contrôles et le clavier restent propres à la leçon.
    ─────────────────────────────────────────────────────────────────── */
-function useSlots(top,side,piano){
-  const{setTop,setSide,setPiano}=useContext(SlotsCtx);
-  useEffect(()=>{setTop(top);return()=>setTop(p=>p===top?null:p)},[top,setTop]);
+function useSlots(expected,side,piano){
+  const{setExpected,setSide,setPiano}=useContext(SlotsCtx);
+  useEffect(()=>{setExpected(expected)},[expected,setExpected]);
   useEffect(()=>{setSide(side);return()=>setSide(p=>p===side?null:p)},[side,setSide]);
   useEffect(()=>{setPiano(piano);return()=>setPiano(p=>p===piano?null:p)},[piano,setPiano]);
 }
@@ -810,7 +890,7 @@ function HandsStrip({left,right,R}){
 
 // L1 — Block chords
 function L1({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const[ci,setCi]=useState(0);
   const[pr,setPr]=useState(new Set());
   const[looping,setLoop]=useState(false);
@@ -854,10 +934,10 @@ function L1({song,R,...inp}){
     setTimeout(()=>setPr(new Set()),PRESS_FLASH_MS);
   },[a]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={ch.keys[0]} R={R}/>,[pitch,midi,ch.keys,R]);
+  const expected=ch.keys[0];
   const side=useMemo(()=><LessonControls R={R} color={ch.color} bpm={bpm} setBpm={setBpm} onListen={onListen} onPractice={onPractice} onStop={onStop} isPracticing={looping} beat={bt}/>,[R,ch.color,bpm,looping,bt,onListen,onPractice,onStop]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(ch.keys)} fm={ch.fingers} hands={handsOf(ch.keys,"L")} c1={ch.color} pressed={pr} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,ch.keys,ch.fingers,ch.color,pr,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   return(<div>
     <ChordBtns chords={song.chords} ci={ci} setCi={setCi} unlock={a.unlock} R={R}/>
@@ -868,7 +948,7 @@ function L1({song,R,...inp}){
 
 // L2 — Arpeggios
 function L2({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const[ci,setCi]=useState(0);
   const[pr,setPr]=useState(new Set());
   const[idx,setIdx]=useState(-1);
@@ -941,10 +1021,10 @@ function L2({song,R,...inp}){
   },[a]);
   const onChordChange=useCallback(i=>{setCi(i);ciRef.current=i;stopArp()},[stopArp]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={ch.arp[idx>=0?idx:0]} R={R}/>,[pitch,midi,ch.arp,idx,R]);
+  const expected=ch.arp[idx>=0?idx:0];
   const side=useMemo(()=><LessonControls R={R} color={ch.color} bpm={bpm} setBpm={setBpm} onListen={onListen} onPractice={onPractice} onStop={onStop} isPracticing={looping||arpPlaying} beat={looping?bt:undefined}/>,[R,ch.color,bpm,looping,arpPlaying,bt,onListen,onPractice,onStop]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(ch.keys)} fm={ch.fingers} hands={handsOf(ch.keys,"L")} c1={ch.color} pressed={pr} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,ch.keys,ch.fingers,ch.color,pr,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   return(<div>
     <ChordBtns chords={song.chords} ci={ci} setCi={onChordChange} unlock={a.unlock} R={R}/>
@@ -958,7 +1038,7 @@ function L2({song,R,...inp}){
 const L3_DEFAULT_BPM = 65;
 const L3_COLOR = "#f87171";
 function L3({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const[idx,setIdx]=useState(-1);
   const[pr,setPr]=useState(new Set());
   const[playing,setP]=useState(false);
@@ -1011,10 +1091,10 @@ function L3({song,R,...inp}){
     setTimeout(()=>setPr(new Set()),PRESS_FLASH_MS);
   },[a]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={cur!=="_"?cur:null} R={R}/>,[pitch,midi,cur,R]);
+  const expected=cur!=="_"?cur:null;
   const side=useMemo(()=><LessonControls R={R} color={L3_COLOR} onListen={playOnce} onPractice={playLoop} onStop={stop} isPracticing={playing}/>,[R,playing,playOnce,playLoop,stop]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(song.riffNotes)} fm={song.melFingers} hands={handsOf(song.riffNotes,"R")} c1={L3_COLOR} pressed={pr} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,song.riffNotes,song.melFingers,pr,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   return(<div>
     <SeqVizCompact notes={song.riff} idx={idx} color={L3_COLOR} R={R}/>
@@ -1026,7 +1106,7 @@ function L3({song,R,...inp}){
 // L4 — Melody
 const L4_DEFAULT_BPM = 70;
 function L4({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const secs=Object.keys(song.melody);
   const[sec,setSec]=useState(secs[0]);
   const[idx,setIdx]=useState(-1);
@@ -1079,10 +1159,10 @@ function L4({song,R,...inp}){
   },[a]);
   const onSecChange=useCallback(k=>{setSec(k);setIdx(-1);stop()},[stop]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={cur!=="_"?cur:null} R={R}/>,[pitch,midi,cur,R]);
+  const expected=cur!=="_"?cur:null;
   const side=useMemo(()=><LessonControls R={R} color={RIGHT_HAND_COLOR} onListen={playOnce} onPractice={playLoop} onStop={stop} isPracticing={playing}/>,[R,playing,playOnce,playLoop,stop]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(song.melodyNotes)} fm={song.melFingers} hands={handsOf(song.melodyNotes,"R")} c1={RIGHT_HAND_COLOR} pressed={pr} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,song.melodyNotes,song.melFingers,pr,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   return(<div>
     <div style={{display:"flex",gap:R.gap+2,justifyContent:"center",marginBottom:R.pad}}>
@@ -1096,7 +1176,7 @@ function L4({song,R,...inp}){
 // L5 — Both hands
 const L5_STEP_MS = 600;
 function L5({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const[ci,setCi]=useState(0);
   const[step,setStep]=useState(0);
   const[pr,setPr]=useState(new Set());
@@ -1164,7 +1244,7 @@ function L5({song,R,...inp}){
   },[a]);
   const onChordChange=useCallback(i=>{setCi(i);setStep(0);stopAll()},[stopAll]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={cur.k[0]} R={R}/>,[pitch,midi,cur.k,R]);
+  const expected=cur.k[0];
   const side=useMemo(()=><LessonControls R={R} color={handColor} onListen={playStep} onPractice={playAll} onStop={stopAll} isPracticing={playingAll}
     extra={
       <div style={{padding:`${R.gap+2}px ${R.gap+4}px`,borderRadius:R.rad-4,background:"rgba(255,255,255,.03)",fontSize:R.font.xs+1,color:"#94a3b8",lineHeight:1.6,textAlign:"center"}}>
@@ -1175,7 +1255,7 @@ function L5({song,R,...inp}){
     }
   />,[R,handColor,playingAll,ch.color,playStep,playAll,stopAll]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(ch.keys)} hl2={new Set(melN)} fm={mf} hands={handsCombined} c1={ch.color} c2={RIGHT_HAND_COLOR} pressed={pr} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,ch.keys,melN,mf,handsCombined,ch.color,pr,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   return(<div>
     <ChordBtns chords={song.chords} ci={ci} setCi={onChordChange} unlock={a.unlock} R={R}/>
@@ -1205,7 +1285,7 @@ function L5({song,R,...inp}){
 
 // L6 — Tempo
 function L6({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const[bpm,setBpm]=useState(70);
   const[run,setRun]=useState(false);
   const[ci,setCi]=useState(0);
@@ -1265,7 +1345,7 @@ function L6({song,R,...inp}){
     setTimeout(()=>setPr(new Set()),PRESS_FLASH_MS);
   },[a]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={ch.keys[0]} R={R}/>,[pitch,midi,ch.keys,R]);
+  const expected=ch.keys[0];
   const side=useMemo(()=><LessonControls R={R} color={ch.color} bpm={bpm} setBpm={setBpm} onListen={onListen} onPractice={onPractice} onStop={onStop} isPracticing={run} beat={bt}
     extra={
       <div>
@@ -1278,7 +1358,7 @@ function L6({song,R,...inp}){
     }
   />,[R,ch.color,bpm,run,bt,pct,song.bpm,onListen,onPractice,onStop]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(ch.keys)} hl2={new Set(melN)} fm={mfCombined} hands={handsCombined} c1={ch.color} c2={RIGHT_HAND_COLOR} pressed={pr} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,ch.keys,melN,mfCombined,handsCombined,ch.color,pr,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   return(<div>
     {/* Partition : enchaînement des 4 accords avec position courante (niveau structure) */}
@@ -1295,7 +1375,7 @@ function L6({song,R,...inp}){
 // L7 — Full performance (fixed section advancement)
 const L7_SECTION_COLOR = "#a855f7";
 function L7({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const[run,setRun]=useState(false);
   const[pr,setPr]=useState(new Set());
   // Refs pour TOUT l'état muté dans l'intervalle (évite les bugs de closure)
@@ -1379,7 +1459,7 @@ function L7({song,R,...inp}){
     setTimeout(()=>setPr(new Set()),PRESS_FLASH_MS);
   },[a]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={ch.keys[0]} R={R}/>,[pitch,midi,ch.keys,R]);
+  const expected=ch.keys[0];
   const side=useMemo(()=><LessonControls R={R} color={ch.color} onPractice={onPractice} onStop={onStop} isPracticing={run} beat={display.bt}
     extra={
       <>
@@ -1391,7 +1471,7 @@ function L7({song,R,...inp}){
     }
   />,[R,ch.color,run,display.bt,display.si,finished,song.title,song.bpm,onPractice,onStop,reset]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(ch.keys)} hl2={new Set(melN)} fm={mfCombined} hands={handsCombined} c1={ch.color} c2={RIGHT_HAND_COLOR} pressed={pr} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,ch.keys,melN,mfCombined,handsCombined,ch.color,pr,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   return(<div>
     {/* Partition : sections de la chanson, cliquable pour démarrer à n'importe quelle section */}
@@ -1452,7 +1532,7 @@ const L8_DEFAULT_BPM = 50;
 const L8_SLOT_W = 64;
 
 function L8({song,R,...inp}){
-  const{a,pitch,midi,detNote,midiNotes}=inp;
+  const{a,detNote,midiNotes}=inp;
   const sections=Object.keys(song.melody);
   const[sec,setSec]=useState(sections[0]);
   const seq=song.melody[sec].notes;
@@ -1550,10 +1630,10 @@ function L8({song,R,...inp}){
   const onSecChange=useCallback(k=>{setSec(k);onStop()},[onStop]);
   const onPianoClick=useCallback(n=>{a.unlock();a.note(n)},[a]);
 
-  const top=useMemo(()=><InputWidget pitch={pitch} midi={midi} expected={running&&cur!=="_"?cur:null} R={R}/>,[pitch,midi,cur,running,R]);
+  const expected=running&&cur!=="_"?cur:null;
   const side=useMemo(()=><LessonControls R={R} color={L8_COLOR} bpm={bpm} setBpm={setBpm} minBpm={30} maxBpm={100} onPractice={running?null:onStart} onStop={running?onStop:null} isPracticing={running}/>,[R,bpm,running,onStart,onStop]);
   const pianoJsx=useMemo(()=><Piano keys={song.keys} hl={new Set(song.melodyNotes)} fm={song.melFingers} hands={handsOf(song.melodyNotes,"R")} c1={L8_COLOR} pressed={new Set()} detectedNote={detNote} midiNotes={midiNotes} R={R} onClick={onPianoClick}/>,[song.keys,song.melodyNotes,song.melFingers,detNote,midiNotes,R,onPianoClick]);
-  useSlots(top,side,R.landscape?pianoJsx:null);
+  useSlots(expected,side,R.landscape?pianoJsx:null);
 
   // Piste défilante : la track est translatée pour placer le slot courant
   // sous la ligne de jeu (au centre du conteneur).
@@ -1640,14 +1720,24 @@ export default function PianoTutor(){
   const au=useAudio();const pitch=usePitch();const midi=useMIDI();const R=useResponsiveSource();
   const song=SONGS[songId];const L=song.lessons[les];
   const[detNote,setDetNote]=useState(null);const dt=useRef();
-  // Slots : top (header right) et side (sous le tip dans la colonne droite)
-  const[topJsx,setTopJsx]=useState(null);
+  const[expected,setExpected]=useState(null);
+  const topJsx=<InputWidget pitch={pitch} midi={midi} expected={expected} R={R}/>;
   const[sideJsx,setSideJsx]=useState(null);
   const[pianoJsx,setPianoJsx]=useState(null);
-  const slotsValue=useMemo(()=>({setTop:setTopJsx,setSide:setSideJsx,setPiano:setPianoJsx,has:true}),[]);
+  const slotsValue=useMemo(()=>({setExpected,setSide:setSideJsx,setPiano:setPianoJsx,has:true}),[]);
 
   useEffect(()=>{pitch.onNote(n=>{setDetNote(n);clearTimeout(dt.current);dt.current=setTimeout(()=>setDetNote(null),400)})},[pitch.onNote]);
   useEffect(()=>{midi.onNote((n,t)=>{if(t==="on"){setDetNote(n);clearTimeout(dt.current);dt.current=setTimeout(()=>setDetNote(null),600)}})},[midi.onNote]);
+  useEffect(()=>{
+    const release=()=>{pitch.stop();midi.stop()};
+    window.addEventListener("pagehide",release);
+    return ()=>window.removeEventListener("pagehide",release);
+  },[pitch.stop,midi.stop]);
+  useEffect(()=>{
+    clearTimeout(dt.current);
+    setDetNote(null);
+    return ()=>clearTimeout(dt.current);
+  },[pitch.status,midi.connected]);
   // Anti-larsen : à chaque a.note/a.chord, useAudio appellera pitch.pause(900-1100ms)
   // pour suspendre la détection micro et empêcher l'iPad de capter son propre son.
   useEffect(()=>{au.setPitchPause(pitch.pause)},[au,pitch.pause]);
@@ -1674,7 +1764,7 @@ export default function PianoTutor(){
     </div>);
 
   // Bloc de leçon active (key force le remount = nettoie tous les intervals)
-  const lessonContent=<LessonComp key={`${songId}-${les}`} song={song} R={R} a={au} pitch={pitch} midi={midi} detNote={detNote} midiNotes={midi.activeNotes}/>;
+  const lessonContent=<LessonComp key={`${songId}-${les}`} song={song} R={R} a={au} detNote={detNote} midiNotes={midi.activeNotes}/>;
 
   return(
     <ResponsiveCtx.Provider value={R}>

@@ -3,10 +3,11 @@
 # rendait la page d'accueil « immutable » pour un an, puisque /index.html
 # redirige vers / et que la règle /index.html ne s'appliquait jamais.
 /*
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: microphone=(self), midi=(self)
+  Permissions-Policy: microphone=(self), midi=(self), camera=(), geolocation=(), payment=()
 
 # La page change à chaque version : le navigateur revalide toujours.
 /
