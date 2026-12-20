@@ -1,13 +1,42 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr-CA">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Piano Tutor" />
     <meta name="theme-color" content="#0a0a14" />
-    <title>Piano Tutor</title>
+    <title>Piano Tutor · jouer une chanson en huit leçons</title>
+    <meta name="description" content="Apprends une chanson au piano en huit leçons. Travaille les accords, les arpèges et la mélodie à ton rythme, puis joue des deux mains." />
+    <link rel="canonical" href="https://piano.00h11.ca/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_CA" />
+    <meta property="og:site_name" content="00h11" />
+    <meta property="og:url" content="https://piano.00h11.ca/" />
+    <meta property="og:title" content="Piano Tutor · jouer une chanson en huit leçons" />
+    <meta property="og:description" content="Apprends une chanson au piano en huit leçons. Travaille les accords, les arpèges et la mélodie à ton rythme, puis joue des deux mains." />
+    <meta property="og:image" content="https://piano.00h11.ca/partage.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Piano Tutor, un clavier et quatre accords à jouer." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://piano.00h11.ca/partage.png" />
+    <meta name="twitter:image:alt" content="Piano Tutor, un clavier et quatre accords à jouer." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "@id": "https://piano.00h11.ca/#application",
+        "name": "Piano Tutor",
+        "url": "https://piano.00h11.ca/",
+        "description": "Apprends une chanson au piano en huit leçons. Travaille les accords, les arpèges et la mélodie à ton rythme, puis joue des deux mains.",
+        "inLanguage": "fr-CA",
+        "applicationCategory": "EducationalApplication",
+        "image": "https://piano.00h11.ca/partage.png",
+        "subjectOf": "https://00h11.ca/projets/piano-tutor/"
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -20,10 +49,22 @@
         user-select: none;
         overflow-x: hidden;
       }
+      .intro { max-width: 34rem; padding: 12vh 1.5rem 2rem; margin: auto; font: 1rem/1.65 monospace; color: #cbd5e1; }
+      .intro h1 { color: #f1f5f9; font-size: 1.7rem; line-height: 1.25; }
+      .intro p { margin: 1rem 0; }
+      .projet { color: #a5b4fc; text-underline-offset: .2em; display: inline-block; padding: .5rem 0; }
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="intro">
+        <h1>Une chanson au piano en huit leçons</h1>
+        <p>Avec Piano Tutor, commence par les quatre accords de la main gauche. Ajoute la mélodie de la main droite et ralentis le tempo pour jouer des deux mains.</p>
+        <p>Tu peux suivre les notes à l’écran ou utiliser le micro ou un clavier MIDI compatible.</p>
+        <noscript><p>Active JavaScript pour jouer et écouter les exemples.</p></noscript>
+        <a class="projet" href="https://00h11.ca/projets/piano-tutor/">À propos de Piano Tutor</a>
+      </main>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
     <!-- Cloudflare Web Analytics, sans cookies. Même jeton que 00h11.ca, valide sur tout sous-domaine du domaine racine. -->
     <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "1f4544224c7c4d45a2d2c06c06ba2fbb"}'></script>

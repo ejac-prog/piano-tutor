@@ -4,7 +4,7 @@ Tuteur piano interactif avec détection de notes (micro + MIDI). React 18 + Vite
 
 ## Comment ça marche
 
-L'application est un seul fichier React (`src/App.jsx`, environ 1600 lignes), sans dépendance externe au-delà de React. Chaque chanson est décomposée en sept leçons progressives : accords en blocs, arpèges, riff d'intro, mélodie couplet et refrain, coordination deux mains, montée vers le tempo réel, performance complète. Deux chansons incluses : *Zombie* (The Cranberries) et *A Thousand Years* (Christina Perri).
+L'application est un seul fichier React (`src/App.jsx`, environ 1600 lignes), sans dépendance externe au-delà de React. Chaque chanson est décomposée en huit leçons progressives. On travaille les accords, les arpèges, l’introduction, la mélodie, la coordination des deux mains, le tempo et le morceau complet avant de passer au solfège rythmé. Deux chansons incluses : *Zombie* (The Cranberries) et *A Thousand Years* (Christina Perri).
 
 La détection fonctionne de deux façons : par micro (algorithme d'autocorrélation sur le signal audio) ou par MIDI USB (Web MIDI API). Optimisé pour iPad 11 pouces en mode paysage, fonctionne aussi sur desktop et mobile.
 

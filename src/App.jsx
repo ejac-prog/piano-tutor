@@ -1766,6 +1766,11 @@ export default function PianoTutor(){
   // Bloc de leçon active (key force le remount = nettoie tous les intervals)
   const lessonContent=<LessonComp key={`${songId}-${les}`} song={song} R={R} a={au} detNote={detNote} midiNotes={midi.activeNotes}/>;
 
+  const projectLink=(
+    <a className="projet" href="https://00h11.ca/projets/piano-tutor/" target="_blank" rel="noopener noreferrer"
+      style={{alignSelf:"center",fontSize:12,textAlign:"center"}}>À propos de Piano Tutor</a>
+  );
+
   return(
     <ResponsiveCtx.Provider value={R}>
     <SlotsCtx.Provider value={slotsValue}>
@@ -1849,6 +1854,7 @@ export default function PianoTutor(){
           <div style={{overflowY:"auto",display:"flex",flexDirection:"column",gap:R.gap+2,paddingRight:4}}>
             {lessonHeader}
             {sideJsx}
+            {projectLink}
           </div>
         </div>
       ) : (
@@ -1873,6 +1879,7 @@ export default function PianoTutor(){
           background:les>=song.lessons.length-1?"transparent":"#6366f122",
           color:les>=song.lessons.length-1?"#334155":"#818cf8",opacity:les>=song.lessons.length-1?.4:1}}>Suivante →</Btn>
       </div>}
+      {!R.landscape&&<div style={{textAlign:"center",marginTop:R.gap}}>{projectLink}</div>}
     </div>
     </SlotsCtx.Provider>
     </ResponsiveCtx.Provider>);
