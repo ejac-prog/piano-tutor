@@ -209,7 +209,9 @@ function computeResponsive(w,h){
     btn:{min:ipad?44:26, play:ipad?52:42, lg:ipad?56:48},
     gap:ipad?10:6, pad:ipad?18:12, rad:ipad?12:10,
     finger:{w:ipad?28:21,f:ipad?13:10},
-    tab:{p:ipad?"10px 8px":"6px 2px",f:ipad?9:6,icon:ipad?16:12},
+    tab:{grid:!landscape && w<960, compact:w<960,
+      p:landscape?(w<960?"3px 2px":"6px 4px"):(w<960?"5px 2px":"10px 8px"),
+      f:landscape?10:w<360?10:w<400?11:w<960?12:9,icon:landscape?14:ipad?16:12},
   };
 }
 
@@ -547,6 +549,12 @@ function useInterval(cb,ms,active){
 /* ═══════════════════════════════════════════════════════════════════
    PIANO
    ═══════════════════════════════════════════════════════════════════ */
+// Seuls les repères de doigté utilisent ces nuances contrastées avec le blanc.
+const fingerInk={
+  "#6366f1":"#6062e9", "#06b6d4":"#047d92", "#10b981":"#0b835b",
+  "#f59e0b":"#9f6607", "#ec4899":"#c83d82", "#a78bfa":"#7b66b9",
+  "#e879f9":"#a254ae", "#f87171":"#b75353", "#22c55e":"#17853f",
+};
 // Piano memoïsé : ne rerender que quand ses props changent réellement.
 // C'est le composant le plus lourd (50+ touches avec gradients, doigtés).
 const Piano = memo(function Piano({keys,hl,hl2,fm,c1,c2,pressed,onClick,detectedNote,midiNotes,hands,R}){
@@ -554,6 +562,9 @@ const Piano = memo(function Piano({keys,hl,hl2,fm,c1,c2,pressed,onClick,detected
   const bPos={};let wi=0;
   keys.forEach(k=>{if(k.type==="b")bPos[k.note]=wi-1;else wi++});
   const ww=100/ws.length;
+  // Sur les touches étroites, placer le doigté sous le bout des touches noires.
+  const keyWidth=Math.min(R.w-2*R.pad,R.piano.maxW)/ws.length;
+  const fingerTop=R.piano.h>=150 && keyWidth*.4<R.finger.w?"60%":R.pad;
   // Coloration : priorité à hl2 (main droite) sur hl (main gauche). Cohérent avec
   // mergeHands qui priorise R quand une note appartient aux deux mains. Sur G par
   // exemple, B3 est plaqué main G mais aussi joué main D dans la mélodie : on
@@ -574,7 +585,7 @@ const Piano = memo(function Piano({keys,hl,hl2,fm,c1,c2,pressed,onClick,detected
             border:det?"2px solid #22c55e":cl?`2px solid ${cl}`:"1px solid #cbd5e1",
             boxShadow:det?"0 0 16px rgba(34,197,94,.5)":cl?`0 0 10px ${cl}33`:"0 2px 4px rgba(0,0,0,.1)",
           }}>
-            {cl&&lbl&&<div style={{position:"absolute",top:R.pad,minWidth:R.finger.w,height:R.finger.w,padding:"0 4px",borderRadius:R.finger.w/2,background:det?"#22c55e":cl,color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:R.finger.f,fontWeight:700,letterSpacing:"-0.5px"}}>{lbl}</div>}
+            {cl&&lbl&&<div style={{position:"absolute",top:fingerTop,minWidth:R.finger.w,height:R.finger.w,padding:"0 4px",borderRadius:R.finger.w/2,background:det?"#166534":fingerInk[cl]||"#334155",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:R.finger.f,fontWeight:700,letterSpacing:"-0.5px"}}>{lbl}</div>}
             <div style={{fontSize:R.font.xs,fontWeight:600,color:det?"#22c55e":cl||"#94a3b8"}}>{fr(k.note)}</div>
           </div>);})}
       </div>
@@ -587,7 +598,7 @@ const Piano = memo(function Piano({keys,hl,hl2,fm,c1,c2,pressed,onClick,detected
           border:det?"2px solid #22c55e":cl?`2px solid ${cl}`:"1px solid #0f172a",
           boxShadow:det?"0 0 14px rgba(34,197,94,.6)":cl?`0 0 10px ${cl}55`:"0 3px 6px rgba(0,0,0,.4)",
         }}>
-          {cl&&lbl&&<div style={{position:"absolute",top:R.pad-4,minWidth:R.finger.w-4,height:R.finger.w-4,padding:"0 3px",borderRadius:(R.finger.w-4)/2,background:det?"#166534":"#fff",color:det?"#fff":cl,display:"flex",alignItems:"center",justifyContent:"center",fontSize:R.finger.f-2,fontWeight:700,letterSpacing:"-0.5px"}}>{lbl}</div>}
+          {cl&&lbl&&<div style={{position:"absolute",top:R.pad-4,minWidth:R.finger.w-4,height:R.finger.w-4,padding:"0 3px",borderRadius:(R.finger.w-4)/2,background:det?"#166534":"#fff",color:det?"#fff":fingerInk[cl]||"#334155",display:"flex",alignItems:"center",justifyContent:"center",fontSize:R.finger.f-2,fontWeight:700,letterSpacing:"-0.5px"}}>{lbl}</div>}
           <div style={{fontSize:R.font.xs-2,fontWeight:600,color:det?"#fff":cl?"#fff":"#64748b"}}>{fr(k.note)}</div>
         </div>);})}
     </div>);
@@ -1833,15 +1844,16 @@ export default function PianoTutor(){
       )}
 
       {/* Onglets de leçon — chaque onglet a sa couleur d'accent */}
-      <div style={{display:"flex",gap:R.ipad?5:3,marginBottom:R.landscape?R.gap+2:R.pad,overflowX:"auto",paddingBottom:2,flexShrink:0}}>
+      <div role="group" aria-label="Leçons" style={{display:R.tab.grid?"grid":"flex",gridTemplateColumns:"repeat(4, minmax(0, 1fr))",
+        gap:R.ipad?5:3,marginBottom:R.landscape?R.gap+2:R.pad,overflowX:"auto",paddingBottom:2,flexShrink:0}}>
         {song.lessons.map((l,i)=>{const dn=l.goals.every((_,gi)=>done.has(`${songId}-${i}-${gi}`));const ac=i===les;const c=lessonColors[i]||"#6366f1";
-          return(<button key={i} onClick={()=>setLes(i)} style={{
-            flex:"1 0 0",minWidth:0,padding:R.landscape?"6px 4px":R.tab.p,borderRadius:R.rad-2,cursor:"pointer",fontFamily:"inherit",textAlign:"center",
+          return(<button key={i} aria-pressed={ac} onClick={()=>setLes(i)} style={{
+            flex:"1 0 0",minWidth:0,padding:R.tab.p,borderRadius:R.rad-2,cursor:"pointer",fontFamily:"inherit",textAlign:"center",
             border:ac?`1.5px solid ${c}`:"1px solid #334155",
             background:ac?`${c}22`:"rgba(255,255,255,.04)",
-            transition:"all .2s",minHeight:R.landscape?38:R.btn.min}}>
-            <div style={{fontSize:R.landscape?14:R.tab.icon,marginBottom:1,lineHeight:1,color:ac?c:dn?"#10b981":"#cbd5e1"}}>{dn?"✓":l.icon}</div>
-            <div style={{fontSize:R.landscape?10:R.tab.f,fontWeight:700,color:ac?c:"#cbd5e1",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",lineHeight:1.2,letterSpacing:.3}}>{l.t}</div>
+            transition:"all .2s",minHeight:R.landscape?38:44}}>
+            <div style={{fontSize:R.tab.icon,marginBottom:1,lineHeight:1,color:ac?c:dn?"#10b981":"#cbd5e1"}}>{dn?"✓":l.icon}</div>
+            <div style={{fontSize:R.tab.f,fontWeight:700,color:ac?(i===0?"#a5b4fc":c):"#cbd5e1",whiteSpace:"normal",lineHeight:1.2,letterSpacing:R.tab.compact?0:.3}}>{l.t}</div>
           </button>)})}
       </div>
 

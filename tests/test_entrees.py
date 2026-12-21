@@ -128,6 +128,36 @@ def verifier_entrees(page):
     print("Coupure, annulation, erreurs, rotation, clavier, déconnexion et fermeture vérifiées.")
 
 
+def verifier_navigation(page):
+    onglets = page.get_by_role("group", name="Leçons").get_by_role("button")
+    for largeur, hauteur in [(320, 660), (390, 844), (844, 390), (768, 1024)]:
+        page.set_viewport_size({"width": largeur, "height": hauteur})
+        for morceau in ("A Thousand Years", "Zombie"):
+            page.get_by_role("button", name=morceau).click()
+            onglets.first.click()
+            assert onglets.count() == 8
+            assert onglets.first.get_attribute("aria-pressed") == "true"
+            assert onglets.evaluate_all("""boutons => boutons.every(b => {
+              const texte = b.lastElementChild, rect = b.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= innerWidth &&
+                texte.scrollWidth <= texte.clientWidth &&
+                texte.scrollHeight <= texte.clientHeight &&
+                parseFloat(getComputedStyle(texte).fontSize) >= 10;
+            })"""), (largeur, morceau)
+            # Le doigté de la main gauche reste visible entre les touches noires.
+            repere = page.get_by_text("G1", exact=True).first
+            repere.scroll_into_view_if_needed()
+            assert repere.evaluate("""el => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const r = range.getBoundingClientRect();
+              return [r.left + 1, r.right - 1].every(x =>
+                document.elementFromPoint(x, r.top + r.height / 2) === el);
+            }"""), (largeur, morceau)
+    page.set_viewport_size(PORTRAIT)
+    print("Les huit intitulés et le doigté sont visibles pour les deux morceaux.")
+
+
 def verifier_repos(page):
     page.wait_for_timeout(350)
     avant = page.evaluate("commits")
@@ -158,6 +188,7 @@ if __name__ == "__main__":
             verifier_repos(page)
             if taille == PORTRAIT:
                 verifier_entrees(page)
+                verifier_navigation(page)
             assert not erreurs, erreurs
             page.close()
         navigateur.close()
